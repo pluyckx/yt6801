@@ -68,9 +68,13 @@ fi
 
 if [[ "$mod_inuse" == "" ]]
 then
+	echo "Loading module..."
 	sudo insmod $drv_file
 else
+	echo "Unloading module..."
 	sudo rmmod $mod_inuse
+	echo "Loading module..."
 	sudo insmod $drv_file
 fi
 
+echo "Done"
