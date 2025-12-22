@@ -1,0 +1,8 @@
+*.o
+*.mod
+*.ko
+*.cmd
+*.swp
+Module.symvers
+modules.order
+yt6801.mod.c
