@@ -66,15 +66,18 @@ else
 	fi
 fi
 
+echo "Executing depmod..."
+sudo depmod
+
 if [[ "$mod_inuse" == "" ]]
 then
 	echo "Loading module..."
-	sudo insmod $drv_file
+	sudo modprobe $drv_base
 else
 	echo "Unloading module..."
-	sudo rmmod $mod_inuse
+	sudo modprobe -r $drv_base
 	echo "Loading module..."
-	sudo insmod $drv_file
+	sudo modprobe $drv_base
 fi
 
 echo "Done"
