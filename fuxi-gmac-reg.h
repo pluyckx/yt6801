@@ -19,10 +19,11 @@
 #ifndef __FXGMAC_GMAC_REG_H__
 #define __FXGMAC_GMAC_REG_H__
 
-#define  AISC_MODE
+#define  ASIC_MODE
 
-#define FXGMAC_REV_01                             0x01    // The first NTO version.
-#define FXGMAC_REV_03                             0x03    // ECO back on 07/2023.
+#define YT6801_NTO_VER                          0x01    // The first NTO version.
+#define YT6801_ECO1_VER                         0x03    // ECO1 back on 07/2023.
+#define YT6801_ECO2_VER                         0x04    // ECO2 back on 01/2026.
 
 /* MAC register offsets */
 #define MAC_OFFSET                              0x2000
@@ -1194,7 +1195,7 @@
 #define PHY_MII_SPEC_DUPLEX_LEN           1
 #define REG_MII_INT_MASK                  0x12    /* Interrupt mask register     */
 
-#ifdef   AISC_MODE
+#ifdef   ASIC_MODE
 #define PHY_INT_MASK_LINK_UP_POS        10
 #define PHY_INT_MASK_LINK_UP_LEN        1
 #define PHY_INT_MASK_LINK_DOWN_POS      11
@@ -1206,7 +1207,7 @@
 #define PHY_INT_MASK_LINK_DOWN_LEN      1
 #endif
 #define REG_MII_INT_STATUS              0x13    /* Interrupt status register   */
-#ifdef AISC_MODE
+#ifdef ASIC_MODE
 #define PHY_INT_STAT_LINK_UP_POS        10
 #define PHY_INT_STAT_LINK_UP_LEN        1
 #define PHY_INT_STAT_LINK_DOWN_POS      11
@@ -1218,6 +1219,8 @@
 #define PHY_INT_STAT_LINK_DOWN_LEN      1
 #endif
 #define REG_MII_DOWNG_CTRL              0x14    /* Speed auto downgrade control*/
+#define REG_SMART_SPEED_POS             5
+#define REG_SMART_SPEED_LEN             1
 #define REG_MII_RERRCOUNTER             0x15    /* Receive error counter       */
 
 #define REG_MII_EXT_ADDR                0x1e    /* Extended reg's address      */
@@ -1513,7 +1516,9 @@
 #define INT_MOD_TX_LEN                          12
 #define INT_MOD_RX_POS                          0
 #define INT_MOD_RX_LEN                          12
+#ifndef INT_MOD_IN_US
 #define INT_MOD_IN_US                           200     /*in us*/
+#endif
 
 /* PCIE LTR 2 working modes:
  * Two working mode:
@@ -1543,10 +1548,12 @@
 #define  LTR_IDLE_ENTER                         0x113c  /* LTR_CTRL3, LTR latency message, only for System IDLE Start. */
 #define  LTR_IDLE_ENTER_POS                     0
 #define  LTR_IDLE_ENTER_LEN                     10
-#define  LTR_IDLE_ENTER_USVAL                   900
+#define  LTR_IDLE_ENTER_VAL                     1
 #define  LTR_IDLE_ENTER_SCALE_POS               10
 #define  LTR_IDLE_ENTER_SCALE_LEN               5
-#define  LTR_IDLE_ENTER_SCALE                   2       /* 0-1ns, 1-32ns, 2-1024ns, 3-32,768ns, 4-1,048,576ns, 5-33,554,432ns, 110-111-Not Permitted.*/
+#define  LTR_IDLE_ENTER_SCALE_1US               2 /* 0-1ns, 1-32ns, 2-1024ns, 3-32,768ns, 4-1,048,576ns, 5-33,554,432ns, 110-111-Not Permitted.*/
+#define  LTR_IDLE_ENTER_SCALE_32US              3
+#define  LTR_IDLE_ENTER_SCALE_1MS               4
 #define  LTR_IDLE_ENTER_REQUIRE_POS             15
 #define  LTR_IDLE_ENTER_REQUIRE_LEN             1
 #define  LTR_IDLE_ENTER_REQUIRE                 1
@@ -1554,10 +1561,11 @@
 #define  LTR_IDLE_EXIT                          0x1140  /* LTR_CTRL4, LTR latency message, only for System IDLE End. */
 #define  LTR_IDLE_EXIT_POS                      0
 #define  LTR_IDLE_EXIT_LEN                      10
-#define  LTR_IDLE_EXIT_USVAL                    171
+#define  LTR_IDLE_EXIT_VAL                      288
 #define  LTR_IDLE_EXIT_SCALE_POS                10
 #define  LTR_IDLE_EXIT_SCALE_LEN                5
-#define  LTR_IDLE_EXIT_SCALE                    2
+#define  LTR_IDLE_EXIT_SCALE_1US                2
+#define  LTR_IDLE_EXIT_SCALE_32US               3
 #define  LTR_IDLE_EXIT_REQUIRE_POS              15
 #define  LTR_IDLE_EXIT_REQUIRE_LEN              1
 #define  LTR_IDLE_EXIT_REQUIRE                  1
@@ -1595,6 +1603,8 @@
 #define  SYS_RESET_REG                          0x152c
 #define  SYS_RESET_POS                          31
 #define  SYS_RESET_LEN                          1
+#define  SYS_RESET_BYPASS_POS                   0
+#define  SYS_RESET_BYPASS_LEN                   1
 
 #define  REG_PCIE_PSM_STATE                     0x1994  /* PCIe PHY power state. */
 #define  PCIE_PSM_STATE_POS                     0
@@ -2041,6 +2051,22 @@
 #define POWER_EIOS_POS                          7
 #define POWER_EIOS_LEN                          1
 
+#define REG_ACK_LATENCY_RELAY_TIMER             0x700
+#define REG_ACK_LATENCY_TIMER_POS               0
+#define REG_ACK_LATENCY_TIMER_LEN               16
+#define REG_ACK_LATENCY_TIMER_VAL               0x20
+
+#define REG_L1SUB_TIMING                        0xb44
+#define L1SUB_T_PCLKACK_LOW_POS                 6
+#define L1SUB_T_PCLKACK_LOW_LEN                 2
+#define L1SUB_T_PCLKACK_HIGH_POS                9
+#define L1SUB_T_PCLKACK_HIGH_LEN                5
+
+#define REG_CORRECTABLE_ERROR_MASK_REG          0x114
+#define REG_CORRECTABLE_ERROR_MASK_POS          0
+#define REG_CORRECTABLE_ERROR_MASK_LEN          16
+
 #define AISTONEID_137D1D05_ADJUST_SI           0x137d1d05
+#define KX_SERIAL_CPU_TX_PATCH                 0x00011F0A
 
 #endif /* __FXGMAC_GMAC_REG_H__ */

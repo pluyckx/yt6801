@@ -92,14 +92,12 @@ struct fxgmac_ring;
 struct fxgmac_pdata;
 struct fxgmac_channel;
 
-#define FXGMAC_DRV_VERSION                  "1.0.30"
+#define FXGMAC_DRV_VERSION                  "1.0.31"
 
 #ifdef CONFIG_PCI_MSI
 /* undefined for legacy interrupt mode */
 /* #undef CONFIG_PCI_MSI */
 #endif
-
-#define FXGMAC_INT_MODERATION_ENABLED   1
 
 #define PCIE_LP_ASPM_L0S                    1
 #define PCIE_LP_ASPM_L1                     2
@@ -159,10 +157,10 @@ struct fxgmac_channel;
 #define FXGMAC_MSIX_CH0RXDIS_ENABLED		0 //set to 1 for ch0 unbalance fix;
 #define FXGMAC_MSIX_INTCTRL_EN      1
 
-#ifdef FXGMAC_MISC_NOT_ENABLED
-#define FXGMAC_MISC_INT_NUM          0
-#else
+#ifdef FXGMAC_MISC_ENABLED
 #define FXGMAC_MISC_INT_NUM          1
+#else
+#define FXGMAC_MISC_INT_NUM          0
 #endif
 #define FXGMAC_MSIX_INT_NUMS (FXGMAC_MAX_MSIX_Q_VECTORS + FXGMAC_MISC_INT_NUM)
 #else
@@ -214,7 +212,7 @@ struct fxgmac_channel;
 #define FXGMAC_FILTER_MULTIPLE_MAC_ADDR_ENABLED 1
 
 /* Linux driver disable MISC Interrupt */
-#define FXGMAC_MISC_INT_HANDLE_FEATURE_ENABLED             1
+#define FXGMAC_MISC_INT_HANDLE_FEATURE_ENABLED             0
 
 #define FXGMAC_ESD_RESTORE_PCIE_CFG
 
@@ -236,7 +234,7 @@ struct fxgmac_channel;
 
 #define FXGMAC_USE_DEFAULT_RSS_KEY_TBALE
 
-#define FXGMAC_MISC_NOT_ENABLED
+//#define FXGMAC_MISC_ENABLED
 
 #define FXGMAC_RX_VLAN_FILTERING_ENABLED  (pdata->netdev->features & NETIF_F_HW_VLAN_CTAG_FILTER)
 
@@ -433,7 +431,7 @@ struct fxgmac_channel;
 
 #else
 #define FXGMAC_PR(x...)		do { } while (0)
-#define DPRINTK(x...)
+#define DPRINTK(x...)		do { } while (0)
 #endif
 
 #define IOC_MAGIC 'M'
@@ -515,6 +513,8 @@ struct fxgmac_channel;
 #define PHY_POWER_UP    0
 
 #define FXGMAC_MMC_IER_ALL_DEFAULT      0
+
+#define FXGMAC_RX_DESC_INIT_CHECK_ENABLED
 
 /* #define FXGMAC_ESD_CHECK_ENABLED */
 #ifdef FXGMAC_ESD_CHECK_ENABLED
@@ -732,7 +732,6 @@ typedef struct fxgmac_pdata_of_platform
     bool                            recover_from_aspm;
 
     u32                             int_flags; /* legacy, msi or msix */
-    int                             misc_irq;
 #ifdef CONFIG_PCI_MSI
     struct msix_entry               *msix_entries;
 #endif
@@ -744,8 +743,9 @@ typedef struct fxgmac_pdata_of_platform
     unsigned int                    ns_offload_tab_idx;
     netdev_features_t               netdev_features;
     struct napi_struct              napi;
-#ifndef FXGMAC_MISC_NOT_ENABLED
+#ifdef FXGMAC_MISC_ENABLED
     struct napi_struct              napi_misc;
+    int                             misc_irq;
 #endif
     u8                              recover_phy_state;
     char                            misc_irq_name[IFNAMSIZ + 32];
@@ -777,7 +777,6 @@ int  fxgmac_ephy_autoneg_ability_get(struct fxgmac_pdata *pdata,
 
 int  fxgmac_ephy_status_get(struct fxgmac_pdata *pdata, int* speed,
                                 int* duplex, int* ret_link, int *media);
-int  fxgmac_ephy_soft_reset(struct fxgmac_pdata *pdata);
 int fxgmac_phy_force_mode(struct fxgmac_pdata *pdata);
 int fxgmac_phy_force_speed(struct fxgmac_pdata *pdata, int speed);
 int fxgmac_phy_force_duplex(struct fxgmac_pdata *pdata, int duplex);

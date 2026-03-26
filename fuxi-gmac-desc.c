@@ -97,15 +97,18 @@ static void fxgmac_free_ring(struct fxgmac_pdata* pdata,
     if (!ring)
         return;
 
+#ifndef FXGMAC_USE_STATIC_ALLOC
     if (ring->desc_data_head) {
+#endif
         for (i = 0; i < ring->dma_desc_count; i++) {
             desc_data = FXGMAC_GET_DESC_DATA(ring, i);
             fxgmac_unmap_desc_data(pdata, desc_data);
         }
-
+#ifndef FXGMAC_USE_STATIC_ALLOC
         kfree(ring->desc_data_head);
         ring->desc_data_head = NULL;
     }
+#endif
 
 #ifndef FXGMAC_NOT_USE_PAGE_MAPPING
     if (ring->rx_hdr_pa.pages) {
@@ -166,12 +169,14 @@ static int fxgmac_init_ring(struct fxgmac_pdata* pdata,
     if (!ring->dma_desc_head)
         return -ENOMEM;
 
+#ifndef FXGMAC_USE_STATIC_ALLOC
     /* Array of descriptor data */
     ring->desc_data_head = kcalloc(dma_desc_count,
         sizeof(struct fxgmac_desc_data),
         GFP_KERNEL);
     if (!ring->desc_data_head)
         return -ENOMEM;
+#endif
 
     netif_dbg(pdata, drv, pdata->netdev,
         "dma_desc_head=%p, dma_desc_head_addr=%pad, desc_data_head=%p\n",
@@ -255,17 +260,14 @@ static void fxgmac_free_channels(struct fxgmac_pdata *pdata)
 {
     if (!pdata->channel_head)
         return;
-    if(netif_msg_drv(pdata)) DPRINTK("free_channels,tx_ring=%p", pdata->channel_head->tx_ring);
+    if(netif_msg_drv(pdata)) DPRINTK("free_channels,tx_ring=%p ,rx_ring=%p ,channel=%p\n", pdata->channel_head->tx_ring, pdata->channel_head->rx_ring, pdata->channel_head);
+#ifndef FXGMAC_USE_STATIC_ALLOC
     kfree(pdata->channel_head->tx_ring);
-    pdata->channel_head->tx_ring = NULL;
-
-    if(netif_msg_drv(pdata)) DPRINTK(" ,rx_ring=%p", pdata->channel_head->rx_ring);
     kfree(pdata->channel_head->rx_ring);
-    pdata->channel_head->rx_ring = NULL;
-
-    if(netif_msg_drv(pdata)) DPRINTK(" ,channel=%p\n", pdata->channel_head);
     kfree(pdata->channel_head);
-
+#endif
+    pdata->channel_head->tx_ring = NULL;
+    pdata->channel_head->rx_ring = NULL;
     pdata->channel_head = NULL;
     //comment out below line for that, channel_count is initialized only once in hw_init()
     //pdata->channel_count = 0;
@@ -375,7 +377,7 @@ static int fxgmac_alloc_channels(struct fxgmac_pdata* pdata)
 #elif defined(LINUX)
 static int fxgmac_alloc_channels(struct fxgmac_pdata *pdata)
 {
-    struct fxgmac_channel *channel_head, *channel;
+    struct fxgmac_channel *channel, *channel_head;
     struct fxgmac_ring *tx_ring, *rx_ring;
     int ret = -ENOMEM;
     unsigned int i;
@@ -386,6 +388,12 @@ static int fxgmac_alloc_channels(struct fxgmac_pdata *pdata)
                                     FXGMAC_FLAG_MSIX_LEN);
 #endif
 
+#ifdef FXGMAC_USE_STATIC_ALLOC
+    channel_head = pdata->channel;
+    tx_ring = &pdata->ring[0];
+    rx_ring = &pdata->ring[1];
+    if (netif_msg_drv(pdata)) DPRINTK("static_alloc_channels,channel_head=%p,tx_ring=%p,rx_ring=%p\n", channel_head, tx_ring, rx_ring);
+#else
     channel_head = kcalloc(pdata->channel_count,
                    sizeof(struct fxgmac_channel), GFP_KERNEL);
     if(netif_msg_drv(pdata)) DPRINTK("alloc_channels,channel_head=%p,size=%d*%d\n", channel_head, pdata->channel_count,(u32)sizeof(struct fxgmac_channel));
@@ -406,7 +414,7 @@ static int fxgmac_alloc_channels(struct fxgmac_pdata *pdata)
 
     if(netif_msg_drv(pdata)) DPRINTK("alloc_channels,rx_ring=%p,size=%d*%d\n", rx_ring, pdata->rx_ring_count,(u32)sizeof(struct fxgmac_ring));
     //DPRINTK("fxgmac_alloc_channels ch_num=%d,rxring=%d,txring=%d\n",pdata->channel_count, pdata->rx_ring_count,pdata->tx_ring_count);
-
+#endif
     for (i = 0, channel = channel_head; i < pdata->channel_count;
         i++, channel++) {
         snprintf(channel->name, sizeof(channel->name), "channel-%u", i);
@@ -460,6 +468,7 @@ static int fxgmac_alloc_channels(struct fxgmac_pdata *pdata)
     return 0;
 
 err_irq:
+#ifndef FXGMAC_USE_STATIC_ALLOC
     kfree(rx_ring);
 
 err_rx_ring:
@@ -467,7 +476,7 @@ err_rx_ring:
 
 err_tx_ring:
     kfree(channel_head);
-
+#endif
     DPRINTK("fxgmac alloc_channels callout err,%d\n",ret);
     return ret;
 }
@@ -1253,6 +1262,7 @@ static int fxgmac_rx_desc_init(struct fxgmac_pdata* pdata)
     struct fxgmac_ring *ring;
     dma_addr_t dma_desc_addr;
     unsigned int i, j;
+    int ret;
 
     channel = pdata->channel_head;
     for (i = 0; i < pdata->channel_count; i++, channel++) {
@@ -1269,8 +1279,9 @@ static int fxgmac_rx_desc_init(struct fxgmac_pdata* pdata)
             desc_data->dma_desc = dma_desc;
             desc_data->dma_desc_addr = dma_desc_addr;
 
-            if (fxgmac_map_rx_buffer(pdata, ring, desc_data))
-                break;
+            ret = fxgmac_map_rx_buffer(pdata, ring, desc_data);
+            if (ret)
+                return ret;
 
             dma_desc++;
             dma_desc_addr += sizeof(struct fxgmac_dma_desc);

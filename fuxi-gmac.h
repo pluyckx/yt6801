@@ -133,7 +133,7 @@
 
 #define FXGMAC_DATA_WIDTH               128
 
-#define FXGMAC_WOL_WAIT_TIME            2 // unit 1ms
+#define FXGMAC_WOL_WAIT_TIME            0 // unit 1ms
 
 // Don't change the member variables or types, this inherits from Windows OS.
 struct wol_bitmap_pattern
@@ -394,7 +394,11 @@ struct fxgmac_ring {
     /* Array of descriptor data corresponding the DMA descriptor
      * (always use the FXGMAC_GET_DESC_DATA macro to access this data)
      */
+#ifdef FXGMAC_USE_STATIC_ALLOC
+    struct fxgmac_desc_data         desc_data_head[FXGMAC_RX_DESC_CNT];
+#else
     struct fxgmac_desc_data         *desc_data_head;
+#endif
 
     /* Page allocation for RX buffers */
     struct fxgmac_page_alloc        rx_hdr_pa;
@@ -787,6 +791,10 @@ struct fxgmac_pdata {
     unsigned int                    rx_desc_count;
     unsigned int                    tx_q_count;
     unsigned int                    rx_q_count;
+#ifdef FXGMAC_USE_STATIC_ALLOC
+    struct fxgmac_channel           channel[FXGMAC_MAX_DMA_CHANNELS];
+    struct fxgmac_ring              ring[FXGMAC_MAX_DMA_CHANNELS_PLUS_1TX];
+#endif
 
     /* Tx/Rx common settings */
     unsigned int                    pblx8;
@@ -869,7 +877,9 @@ struct fxgmac_pdata {
     int                             phy_speed;
     int                             phy_duplex;
     int                             phy_autoeng;
-
+    int                             phy_green_ethernet;
+    int                             phy_eee;
+    int                             phy_disablesmartspeed;
 #ifndef COMMENT_UNUSED_CODE_TO_REDUCE_SIZE
     char                            drv_name[32];
     char                            drv_ver[32];

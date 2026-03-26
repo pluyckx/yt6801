@@ -80,6 +80,7 @@ static void fxgmac_default_config(struct fxgmac_pdata *pdata)
     pdata->phy_duplex = DUPLEX_FULL;
     pdata->expansion.phy_link = false;
     pdata->phy_speed = SPEED_1000;
+    pdata->support_10m_link = true;
     pdata->expansion.pre_phy_speed = pdata->phy_speed;
     pdata->expansion.pre_phy_duplex = pdata->phy_duplex;
     pdata->expansion.pre_phy_autoneg = pdata->phy_autoeng;
@@ -91,6 +92,12 @@ static void fxgmac_default_config(struct fxgmac_pdata *pdata)
     pdata->expansion.recover_from_aspm = false;
     pdata->expansion.aspm_en = false;
     pdata->expansion.aspm_work_active = false;
+#endif
+
+#ifdef FXGMAC_SMART_SPEED_DISABLE
+    pdata->phy_disablesmartspeed = 1;
+#else
+    pdata->phy_disablesmartspeed = 0;
 #endif
 
     strscpy(pdata->drv_name, FXGMAC_DRV_NAME, sizeof(pdata->drv_name));
@@ -400,8 +407,10 @@ static void fxgmac_init_interrupt_scheme(struct fxgmac_pdata *pdata)
                                                         FXGMAC_FLAG_INTERRUPT_LEN,
                                                         FXGMAC_FLAG_MSIX_ENABLED);
                 pdata->per_channel_irq = 1;
+#ifdef FXGMAC_MISC_ENABLED
                 pdata->expansion.misc_irq =
                     pdata->expansion.msix_entries[MSI_ID_PHY_OTHER].vector;
+#endif
                 return;
             }else if (req_vectors){
                 dev_err(pdata->dev, "enable MSIx with only %d vector, \
@@ -472,8 +481,9 @@ int fxgmac_drv_probe(struct device *dev, struct fxgmac_resources *res)
                                                 FXGMAC_FLAG_INTERRUPT_POS,
                                                 FXGMAC_FLAG_INTERRUPT_LEN,
                                                 FXGMAC_FLAG_LEGACY_ENABLED);
+#ifdef FXGMAC_MISC_ENABLED
     pdata->expansion.misc_irq = pdata->dev_irq;
-
+#endif
     fxgmac_init_interrupt_scheme(pdata);
 
     pdata->mac_regs = res->addr;

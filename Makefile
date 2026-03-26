@@ -3,16 +3,32 @@
 #
 # Makefile for the Motorcomm(R) 6801 PCI-Express ethernet driver
 #
-
+moderation_en?=1
+moderation_param?=200
+FXGMAC_SMART_SPEED_DISABLE = OFF
+FXGMAC_PHY_SLEEP_ENABLE = OFF
+FXGMAC_ASPM_ENABLED = OFF
 FXGMAC_NOT_USE_PAGE_MAPPING = OFF
 FXGMAC_ZERO_COPY = OFF
 FXGMAC_DEBUG = ON
 FXGMAC_TX_DMA_MAP_SINGLE = OFF
 FXGMAC_EPHY_LOOPBACK_DETECT_ENABLED = OFF
-FXGMAC_ASPM_ENABLED = OFF
+FXGMAC_USE_STATIC_ALLOC = ON
 
 obj-m += yt6801.o
-EXTRA_CFLAGS += -Wall -g
+EXTRA_CFLAGS += -I$(PWD)
+EXTRA_CFLAGS += -Wall -g -fstack-protector-all -Wl,-z,noexecstack -Wl,-z,relro -Wl,-z,now -Wl,--disable-new-dtags,--rpath
+
+EXTRA_CFLAGS += -DFXGMAC_INT_MODERATION_ENABLED=$(moderation_en)
+EXTRA_CFLAGS += -DINT_MOD_IN_US=$(moderation_param)
+
+ifeq (,$(filter OFF off, $(FXGMAC_SMART_SPEED_DISABLE)))
+	EXTRA_CFLAGS += -DFXGMAC_SMART_SPEED_DISABLE
+endif
+
+ifeq (,$(filter OFF off, $(FXGMAC_PHY_SLEEP_ENABLE)))
+	EXTRA_CFLAGS += -DFXGMAC_PHY_SLEEP_ENABLE
+endif
 
 ifeq (,$(filter OFF off, $(FXGMAC_NOT_USE_PAGE_MAPPING)))
 	EXTRA_CFLAGS += -DFXGMAC_NOT_USE_PAGE_MAPPING
@@ -36,6 +52,12 @@ endif
 ifeq (,$(filter OFF off, $(FXGMAC_ASPM_ENABLED)))
 	EXTRA_CFLAGS += -DFXGMAC_ASPM_ENABLED
 endif
+
+ifeq (,$(filter OFF off, $(FXGMAC_USE_STATIC_ALLOC)))
+	EXTRA_CFLAGS += -DFXGMAC_USE_STATIC_ALLOC
+endif
+
+ccflags-y += $(EXTRA_CFLAGS)
 
 yt6801-objs :=  fuxi-gmac-common.o fuxi-gmac-desc.o fuxi-gmac-ethtool.o fuxi-gmac-hw.o fuxi-gmac-net.o fuxi-gmac-pci.o fuxi-gmac-phy.o fuxi-efuse.o  fuxi-gmac-ioctl.o
 
@@ -104,6 +126,8 @@ clean:
 .PHONY:install
 install:
 	$(MAKE) -C $(KERNELDIR) M=$(PWD) INSTALL_MOD_DIR=$(YTDIR) modules_install
+	depmod -a
+
 
 .PHONY:uninstall
 uninstall:

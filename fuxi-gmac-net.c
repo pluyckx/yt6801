@@ -295,8 +295,7 @@ void fxgmac_cancel_aspm_config_work(struct fxgmac_pdata *pdata)
 
 bool fxgmac_aspm_action_linkup(struct fxgmac_pdata *pdata)
 {
-    if ((pdata->expansion.aspm_work_active || pdata->expansion.aspm_en)
-        && !pdata->expansion.lb_cable_flag) {
+    if ((pdata->expansion.aspm_work_active || pdata->expansion.aspm_en)) {
         printk("cancel aspm work.\n");
         pdata->expansion.aspm_work_active = false;
         fxgmac_cancel_aspm_config_work(pdata);
@@ -625,7 +624,7 @@ static int fxgmac_calc_rx_buf_size(struct net_device *netdev, unsigned int mtu)
     return rx_buf_size;
 }
 
-#ifndef FXGMAC_MISC_NOT_ENABLED
+#ifdef FXGMAC_MISC_ENABLED
 static int fxgmac_misc_poll(struct napi_struct *napi, int budget)
 {
     struct fxgmac_pdata *pdata = container_of(napi,
@@ -710,7 +709,7 @@ static irqreturn_t fxgmac_isr(int irq, void *data)
     if (FXGMAC_GET_REG_BITS(dma_isr, DMA_ISR_MACIS_POS,
                 DMA_ISR_MACIS_LEN)) {
         mac_isr = readl(pdata->mac_regs + MAC_ISR);
-#ifndef FXGMAC_MISC_NOT_ENABLED
+#ifdef FXGMAC_MISC_ENABLED
         if (FXGMAC_GET_REG_BITS(mac_isr, MAC_ISR_MMCTXIS_POS,
                     MAC_ISR_MMCTXIS_LEN))
             hw_ops->tx_mmc_int(pdata);
@@ -886,7 +885,7 @@ static void fxgmac_napi_enable(struct fxgmac_pdata *pdata, unsigned int add)
     unsigned int i;
     u32 tx_napi = 0, rx_napi = 0;
 
-#ifndef FXGMAC_MISC_NOT_ENABLED
+#ifdef FXGMAC_MISC_ENABLED
     u32 misc_napi = 0;
 
     misc_napi = FXGMAC_GET_REG_BITS(pdata->expansion.int_flags,
@@ -942,7 +941,7 @@ static void fxgmac_napi_enable(struct fxgmac_pdata *pdata, unsigned int add)
             if(netif_msg_drv(pdata)) DPRINTK("napi_enable, msix ch%d napi enabled done,add=%d\n", i, add);
         }
 
-#ifndef FXGMAC_MISC_NOT_ENABLED
+#ifdef FXGMAC_MISC_ENABLED
         /* for misc */
         if (!misc_napi) {
 #if ( LINUX_VERSION_CODE >= KERNEL_VERSION(5,19,0) ||\
@@ -991,12 +990,12 @@ static void fxgmac_napi_disable(struct fxgmac_pdata *pdata, unsigned int del)
     struct fxgmac_channel *channel;
     unsigned int i;
     u32 tx_napi = 0, rx_napi = 0;
-#ifndef FXGMAC_MISC_NOT_ENABLED
+#ifdef FXGMAC_MISC_ENABLED
     u32 misc_napi = 0;
 #endif
 
     if (pdata->per_channel_irq) {
-#ifndef FXGMAC_MISC_NOT_ENABLED
+#ifdef FXGMAC_MISC_ENABLED
         misc_napi = FXGMAC_GET_REG_BITS(pdata->expansion.int_flags,
                                         FXGMAC_FLAG_MISC_NAPI_FREE_POS,
                                         FXGMAC_FLAG_MISC_NAPI_FREE_LEN);
@@ -1036,7 +1035,7 @@ static void fxgmac_napi_disable(struct fxgmac_pdata *pdata, unsigned int del)
                 if(netif_msg_drv(pdata)) DPRINTK("napi_disable, msix ch%d napi disabled done,del=%d\n", i, del);
             }
 
-#ifndef FXGMAC_MISC_NOT_ENABLED
+#ifdef FXGMAC_MISC_ENABLED
             if (misc_napi) {
                 napi_disable(&pdata->expansion.napi_misc);
                 netif_napi_del(&pdata->expansion.napi_misc);
@@ -1074,7 +1073,7 @@ static int fxgmac_request_irqs(struct fxgmac_pdata *pdata)
     int ret;
     u32 msi, msix, need_free;
     u32 tx = 0, rx = 0;
-#ifndef FXGMAC_MISC_NOT_ENABLED
+#ifdef FXGMAC_MISC_ENABLED
     u32 misc = 0;
 #endif
 
@@ -1166,7 +1165,7 @@ static int fxgmac_request_irqs(struct fxgmac_pdata *pdata)
         }
     }
 
-#ifndef FXGMAC_MISC_NOT_ENABLED
+#ifdef FXGMAC_MISC_ENABLED
     misc = FXGMAC_GET_REG_BITS(pdata->expansion.int_flags,
                                     FXGMAC_FLAG_MISC_IRQ_FREE_POS,
                                     FXGMAC_FLAG_MISC_IRQ_FREE_LEN);
@@ -1223,7 +1222,7 @@ err_irq:
             }
         }
 
-#ifndef FXGMAC_MISC_NOT_ENABLED
+#ifdef FXGMAC_MISC_ENABLED
         if (misc) {
             pdata->expansion.int_flags=
                             FXGMAC_SET_REG_BITS(pdata->expansion.int_flags,
@@ -1243,7 +1242,7 @@ static void fxgmac_free_irqs(struct fxgmac_pdata *pdata)
     unsigned int i = 0;
     u32 need_free, msix;
     u32 tx = 0, rx = 0;
-#ifndef FXGMAC_MISC_NOT_ENABLED
+#ifdef FXGMAC_MISC_ENABLED
     u32 misc = 0;
 #endif
 
@@ -1268,7 +1267,7 @@ static void fxgmac_free_irqs(struct fxgmac_pdata *pdata)
     if (!pdata->per_channel_irq)
         return;
 
-#ifndef FXGMAC_MISC_NOT_ENABLED
+#ifdef FXGMAC_MISC_ENABLED
     misc = FXGMAC_GET_REG_BITS(pdata->expansion.int_flags,
                                     FXGMAC_FLAG_MISC_IRQ_FREE_POS,
                                     FXGMAC_FLAG_MISC_IRQ_FREE_LEN);
@@ -1303,7 +1302,7 @@ static void fxgmac_free_irqs(struct fxgmac_pdata *pdata)
             }
         }
 
-#ifndef FXGMAC_MISC_NOT_ENABLED
+#ifdef FXGMAC_MISC_ENABLED
         if (misc) {
             pdata->expansion.int_flags=
                                 FXGMAC_SET_REG_BITS(pdata->expansion.int_flags,
@@ -1467,7 +1466,7 @@ int fxgmac_start(struct fxgmac_pdata *pdata)
     hw_ops->pcie_init(pdata,
         pcie_low_power & PCIE_LP_ASPM_LTR,
         pcie_low_power & PCIE_LP_ASPM_L1SS,
-        (FXGMAC_REV_03 == deviceid) ? true : (pcie_low_power & PCIE_LP_ASPM_L1),
+        (YT6801_NTO_VER != deviceid) ? true : (pcie_low_power & PCIE_LP_ASPM_L1),
         pcie_low_power & PCIE_LP_ASPM_L0S);
 #ifdef FXGMAC_ASPM_ENABLED
     if (pdata->expansion.aspm_work_active || pdata->expansion.aspm_en) {
@@ -1485,6 +1484,9 @@ int fxgmac_start(struct fxgmac_pdata *pdata)
         DPRINTK("fxgmac hw init error.\n");
         return ret;
     }
+#ifdef FXGMAC_PHY_SLEEP_ENABLE
+    hw_ops->enable_phy_sleep(pdata);
+#endif
     fxgmac_napi_enable(pdata, 1);
 
     ret = fxgmac_request_irqs(pdata);
@@ -1708,6 +1710,9 @@ void fxgmac_net_powerdown(struct fxgmac_pdata *pdata, unsigned int wol)
     fxgmac_free_tx_data(pdata);
     fxgmac_free_rx_data(pdata);
 #endif
+    //Close the phy when not enable any wakeup
+    if(!wol)
+        hw_ops->reset_phy(pdata);
     if(netif_msg_drv(pdata)) DPRINTK("fxgmac_net_powerdown callout, powerstate=%ld.\n", pdata->expansion.powerstate);
 }
 
@@ -1806,7 +1811,7 @@ static void fxgmac_dump_state(struct fxgmac_pdata *pdata)
 	struct fxgmac_ring *ring;
 	u32 i;
 
-	ring = &channel->tx_ring[0];
+	ring = channel->tx_ring;
 	DPRINTK( "Tx descriptor info:\n");
 	DPRINTK( "Tx cur = 0x%x\n", ring->cur);
 	DPRINTK( "Tx dirty = 0x%x\n", ring->dirty);
@@ -1814,7 +1819,7 @@ static void fxgmac_dump_state(struct fxgmac_pdata *pdata)
 	DPRINTK( "Tx desc_data_head = %pad\n", &ring->desc_data_head);
 
 	for (i = 0; i < pdata->channel_count; i++, channel++) {
-		ring = &channel->rx_ring[0];
+        	ring = channel->rx_ring;
 		DPRINTK( "Rx[%d] descriptor info:\n", i);
 		DPRINTK( "Rx cur = 0x%x\n", ring->cur);
 		DPRINTK( "Rx dirty = 0x%x\n", ring->dirty);
@@ -2022,10 +2027,8 @@ static struct rtnl_link_stats64 * fxgmac_get_stats64(struct net_device *netdev,
 
         s->rx_packets = pstats->rxframecount_gb;
         s->rx_bytes = pstats->rxoctetcount_gb;
-        s->rx_errors = pstats->rxframecount_gb -
-               pstats->rxbroadcastframes_g -
-               pstats->rxmulticastframes_g -
-               pstats->rxunicastframes_g;
+        s->rx_errors = pstats->rxcrcerror + pstats->rxalignerror + pstats->rxrunterror + pstats->rxjabbererror +
+		    pstats->rxlengtherror + pstats->rxwatchdogerror + pstats->rxreceiveerrorframe;
         s->multicast = pstats->rxmulticastframes_g;
         s->rx_length_errors = pstats->rxlengtherror;
         s->rx_crc_errors = pstats->rxcrcerror;
@@ -2033,7 +2036,8 @@ static struct rtnl_link_stats64 * fxgmac_get_stats64(struct net_device *netdev,
 
         s->tx_packets = pstats->txframecount_gb;
         s->tx_bytes = pstats->txoctetcount_gb;
-        s->tx_errors = pstats->txframecount_gb - pstats->txframecount_g;
+        s->tx_errors = pstats->txunderflowerror + pstats->txlatecollisionframes + pstats->txexcessivecollisionframes +
+		    pstats->txcarriererrorframes + pstats->txexcessivedeferralerror;
         s->tx_dropped = netdev->stats.tx_dropped;
     }
 
@@ -2120,11 +2124,6 @@ static int fxgmac_change_mtu(struct net_device *netdev, int mtu)
     int old_mtu = netdev->mtu;
 #endif
 
-    if (!netif_running(netdev)) {
-        DPRINTK("Can not set mtu because NIC is not open.\n");
-        return -EPERM;
-    }
-
     /* On the Linux platform, the MTU size does not include the length
      * of the MAC address and the length of the Type, but FXGMAC_JUMBO_PACKET_MTU include them.
      */
@@ -2134,19 +2133,12 @@ static int fxgmac_change_mtu(struct net_device *netdev, int mtu)
         return -EINVAL;
     }
 
-    fxgmac_lock(pdata);
-    fxgmac_stop(pdata);
-    fxgmac_free_tx_data(pdata);
-
     /*
      * We must unmap rx desc's dma before we change rx_buf_size.
      * Becaues the size of the unmapped DMA is set according to rx_buf_size
      */
-    fxgmac_free_rx_data(pdata);
-
     ret = fxgmac_calc_rx_buf_size(netdev, mtu);
     if (ret < 0) {
-        fxgmac_unlock(pdata);
         return ret;
     }
     pdata->rx_buf_size = ret;
@@ -2154,8 +2146,10 @@ static int fxgmac_change_mtu(struct net_device *netdev, int mtu)
     pdata->jumbo = mtu > ETH_DATA_LEN ? 1 : 0;
     netdev->mtu = mtu;
 
-    fxgmac_start(pdata);
-    netdev_update_features(netdev);
+    if (netif_running(netdev)) {
+        fxgmac_restart_dev(pdata);
+        netdev_update_features(netdev);
+    }
 
 #if (LINUX_VERSION_CODE >= KERNEL_VERSION(4,10,0))
     DPRINTK("fxgmac,set MTU from %d to %d. min, max=(%d,%d)\n",old_mtu,
@@ -2163,7 +2157,6 @@ static int fxgmac_change_mtu(struct net_device *netdev, int mtu)
 #else
     DPRINTK("fxgmac,set MTU from %d to %d.\n",old_mtu, netdev->mtu);
 #endif
-    fxgmac_unlock(pdata);
 
     return 0;
 }
@@ -3168,10 +3161,14 @@ void fxgmac_dev_xmit(struct fxgmac_channel *channel)
     if(netif_msg_tx_done(pdata)) DPRINTK("dev_xmit before more descs, desc cur=%d, start=%d, desc=%#x,%#x,%#x,%#x\n",
         cur_index, start_index, dma_desc->desc0, dma_desc->desc1, dma_desc->desc2, dma_desc->desc3);
 
-    if (start_index <= cur_index)
+    if (start_index <= cur_index) {
         i = cur_index - start_index + 1;
-    else
+    }
+    else {
         i = ring->dma_desc_count - start_index + cur_index;
+        if (tso_context || vlan_context)
+            i += 1;
+    }
 
     for (; i < pkt_info->desc_count; i++) {
         cur_index = FXGMAC_GET_ENTRY(cur_index, ring->dma_desc_count);

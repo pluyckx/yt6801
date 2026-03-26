@@ -42,6 +42,12 @@ then
 	make
 	if [[ -f $drv_file ]]
 	then
+		echo "Signing driver"
+		SIGN_FILE="/usr/lib/linux-kbuild-$(uname -r | cut -d - -f1)/scripts/sign-file"
+		sudo $SIGN_FILE sha256 \
+    /var/lib/dkms/mok.key \
+    /var/lib/dkms/mok.pub \
+    ./yt6801.ko
 		echo "Successful make and install now (sudo)..."; echo
 		sudo make install
 		if [[ $? -ne 0 ]]

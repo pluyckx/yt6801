@@ -122,38 +122,6 @@ void fxgmac_set_phy_link_ksettings(struct fxgmac_pdata *pdata)
         fxgmac_phy_force_mode(pdata);
 }
 
-int fxgmac_ephy_soft_reset(struct fxgmac_pdata *pdata)
-{
-    struct fxgmac_hw_ops *hw_ops = &pdata->hw_ops;
-        int ret;
-    volatile unsigned int val;
-    int busy = 15;
-
-    ret = hw_ops->read_ephy_reg(pdata, REG_MII_BMCR, (unsigned int *)&val);
-    if (0 > ret)
-        goto busy_exit;
-
-    ret = hw_ops->write_ephy_reg(pdata, REG_MII_BMCR, (val | 0x8000));
-    if (0 > ret)
-        goto busy_exit;
-
-    do {
-        ret = hw_ops->read_ephy_reg(pdata, REG_MII_BMCR, (unsigned int *)&val);
-        busy--;
-        //DPRINTK("fxgmac_ephy_soft_reset, check busy=%d.\n", busy);
-    }while((ret == 0) && (0 != (val & 0x8000)) && (busy));
-
-    if(0 == (val & 0x8000)) return 0;
-
-    DPRINTK("fxgmac_ephy_soft_reset, timeout, busy=%d.\n", busy);
-    return -EBUSY;
-
-busy_exit:
-    DPRINTK("fxgmac_ephy_soft_reset exit due to ephy reg access fail.\n");
-
-    return ret;
-}
-
 /* this function used to double check the speed. for fiber, to correct there is no 10M */
 static int fxgmac_ephy_adjust_status(u32 lport, int val, int is_utp, int* speed, int* duplex)
 {
@@ -181,6 +149,38 @@ static int fxgmac_ephy_adjust_status(u32 lport, int val, int is_utp, int* speed,
 
     return 0;
 }
+
+#if  0
+static int fxgmac_ephy_soft_reset(struct fxgmac_pdata* pdata)
+{
+    struct fxgmac_hw_ops* hw_ops = &pdata->hw_ops;
+    int                   ret;
+    volatile u32 val;
+    int                   busy = 15;
+
+    ret = hw_ops->read_ephy_reg(pdata, REG_MII_BMCR, (u32*)&val);
+    if (0 > ret) goto busy_exit;
+
+    ret = hw_ops->write_ephy_reg(pdata, REG_MII_BMCR, (val | 0x8000));
+    if (0 > ret) goto busy_exit;
+
+    do {
+        ret = hw_ops->read_ephy_reg(pdata, REG_MII_BMCR, (u32*)&val);
+        busy--;
+        // DPRINTK("fxgmac_ephy_soft_reset, check busy=%d.\n", busy);
+    } while ((ret == 0) && (0 != (val & 0x8000)) && (busy));
+
+    if (0 == (val & 0x8000)) return 0;
+
+    DPRINTK("fxgmac_ephy_soft_reset, timeout, busy=%d.\n", busy);
+    return -EBUSY;
+
+busy_exit:
+    DPRINTK("fxgmac_ephy_soft_reset exit due to ephy reg access fail.\n");
+
+    return ret;
+}
+#endif
 
 /*
  * this function for polling to get status of ephy link.
@@ -281,6 +281,9 @@ void fxgmac_phy_update_link(struct net_device *netdev)
             {
                 pdata->support_10m_link = true;
             }
+            else {
+                pdata->support_10m_link = false;
+            }
             pdata->expansion.pre_phy_speed = pdata->phy_speed;
             pdata->expansion.pre_phy_duplex = pdata->phy_duplex;
             pdata->expansion.pre_phy_autoneg = pdata->phy_autoeng;
@@ -297,7 +300,6 @@ void fxgmac_phy_update_link(struct net_device *netdev)
             netif_tx_stop_all_queues(pdata->netdev);
             pdata->phy_speed = SPEED_UNKNOWN;
             pdata->phy_duplex = DUPLEX_UNKNOWN;
-            pdata->support_10m_link = false;
             hw_ops->disable_rx(pdata);
             hw_ops->disable_tx(pdata);
 #ifdef FXGMAC_EPHY_LOOPBACK_DETECT_ENABLED

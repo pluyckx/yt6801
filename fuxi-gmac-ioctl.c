@@ -21,34 +21,34 @@
 
 static void fxgmac_dbg_tx_pkt(struct fxgmac_pdata *pdata, u8 *pcmd_data)
 {
-    unsigned int pktLen = 0;
+    unsigned int pkt_len = 0;
     struct sk_buff *skb;
-    pfxgmac_test_packet pPkt;
-    u8 * pTx_data = NULL;
-    u8 * pSkb_data = NULL;
+    pfxgmac_test_packet pkt;
+    u8 *tx_data = NULL;
+    u8 *skb_data = NULL;
     u32 offload_len = 0;
-    u8 ipHeadLen, tcpHeadLen, headTotalLen;
-    static u32 lastGsoSize = 806;//initial default value
+    u8 ip_head_len, tcp_head_len, head_total_len;
+    static u32 last_gso_size = 806;//initial default value
     //int i = 0;
 
     /* get fxgmac_test_packet */
-    pPkt = (pfxgmac_test_packet)(pcmd_data + sizeof(struct ext_ioctl_data));
-    pktLen = pPkt->length;
+    pkt = (pfxgmac_test_packet)(pcmd_data + sizeof(struct ext_ioctl_data));
+    pkt_len = pkt->length;
 
     /* get pkt data */
-    pTx_data = (u8 *)pPkt + sizeof(fxgmac_test_packet);
+    tx_data = (u8 *)pkt + sizeof(fxgmac_test_packet);
 
     /* alloc sk_buff */
-    skb = alloc_skb(pktLen, GFP_ATOMIC);
+    skb = alloc_skb(pkt_len, GFP_ATOMIC);
     if (!skb){
         DPRINTK("alloc skb fail\n");
         return;
     }
 
     /* copy data to skb */
-    pSkb_data = skb_put(skb, pktLen);
-    memset(pSkb_data, 0, pktLen);
-    memcpy(pSkb_data, pTx_data, pktLen);
+    skb_data = skb_put(skb, pkt_len);
+    memset(skb_data, 0, pkt_len);
+    memcpy(skb_data, tx_data, pkt_len);
 
     /* set skb parameters */
     skb->dev = pdata->netdev;
@@ -62,47 +62,47 @@ static void fxgmac_dbg_tx_pkt(struct fxgmac_pdata *pdata, u8 *pcmd_data)
         pdata->expansion.fxgmac_test_tso_flag = true;
 
         /* get protocol head length */
-        ipHeadLen = (pSkb_data[TEST_MAC_HEAD] & 0xF) * 4;
-        tcpHeadLen = (pSkb_data[TEST_MAC_HEAD + ipHeadLen + TEST_TCP_HEAD_LEN_OFFSET] >> 4 & 0xF) * 4;
-        headTotalLen = TEST_MAC_HEAD + ipHeadLen + tcpHeadLen;
-        offload_len = (pSkb_data[TEST_TCP_OFFLOAD_LEN_OFFSET] << 8 |
-                        pSkb_data[TEST_TCP_OFFLOAD_LEN_OFFSET + 1]) & 0xFFFF;
+        ip_head_len = (skb_data[TEST_MAC_HEAD] & 0xF) * 4;
+        tcp_head_len = (skb_data[TEST_MAC_HEAD + ip_head_len + TEST_TCP_HEAD_LEN_OFFSET] >> 4 & 0xF) * 4;
+        head_total_len = TEST_MAC_HEAD + ip_head_len + tcp_head_len;
+        offload_len = (skb_data[TEST_TCP_OFFLOAD_LEN_OFFSET] << 8 |
+                        skb_data[TEST_TCP_OFFLOAD_LEN_OFFSET + 1]) & 0xFFFF;
         /* set tso skb parameters */
         //skb->ip_summed = CHECKSUM_PARTIAL;
-        skb->transport_header = ipHeadLen + TEST_MAC_HEAD;
+        skb->transport_header = ip_head_len + TEST_MAC_HEAD;
         skb->network_header = TEST_MAC_HEAD;
         skb->inner_network_header = TEST_MAC_HEAD;
         skb->mac_len = TEST_MAC_HEAD;
 
         /* set skb_shinfo parameters */
-        if(tcpHeadLen > TEST_TCP_FIX_HEAD_LEN){
-            skb_shinfo(skb)->gso_size = (pSkb_data[TEST_TCP_MSS_OFFSET] << 8 |
-                pSkb_data[TEST_TCP_MSS_OFFSET + 1]) & 0xFFFF;
+        if(tcp_head_len > TEST_TCP_FIX_HEAD_LEN){
+            skb_shinfo(skb)->gso_size = (skb_data[TEST_TCP_MSS_OFFSET] << 8 |
+                skb_data[TEST_TCP_MSS_OFFSET + 1]) & 0xFFFF;
         }else{
             skb_shinfo(skb)->gso_size = 0;
         }
         if(skb_shinfo(skb)->gso_size != 0){
-            lastGsoSize = skb_shinfo(skb)->gso_size;
+            last_gso_size = skb_shinfo(skb)->gso_size;
         }else{
-            skb_shinfo(skb)->gso_size = lastGsoSize;
+            skb_shinfo(skb)->gso_size = last_gso_size;
         }
         //DPRINTK("offload_len is %d, skb_shinfo(skb)->gso_size is %d", offload_len, skb_shinfo(skb)->gso_size);
         /* get segment size */
         if(offload_len % skb_shinfo(skb)->gso_size == 0){
             skb_shinfo(skb)->gso_segs = offload_len / skb_shinfo(skb)->gso_size;
-            pdata->expansion.fxgmac_test_last_tso_len = skb_shinfo(skb)->gso_size + headTotalLen;
+            pdata->expansion.fxgmac_test_last_tso_len = skb_shinfo(skb)->gso_size + head_total_len;
         }else{
             skb_shinfo(skb)->gso_segs = offload_len / skb_shinfo(skb)->gso_size + 1;
-            pdata->expansion.fxgmac_test_last_tso_len = offload_len % skb_shinfo(skb)->gso_size + headTotalLen;
+            pdata->expansion.fxgmac_test_last_tso_len = offload_len % skb_shinfo(skb)->gso_size + head_total_len;
         }
         pdata->expansion.fxgmac_test_tso_seg_num = skb_shinfo(skb)->gso_segs;
 
         skb_shinfo(skb)->gso_type = SKB_GSO_TCPV4 ;
         skb_shinfo(skb)->frag_list = NULL;
-        skb->csum_start = skb_headroom(skb) + TEST_MAC_HEAD + ipHeadLen;
-        skb->csum_offset = skb->len - TEST_MAC_HEAD - ipHeadLen;
+        skb->csum_start = skb_headroom(skb) + TEST_MAC_HEAD + ip_head_len;
+        skb->csum_offset = skb->len - TEST_MAC_HEAD - ip_head_len;
 
-        pdata->expansion.fxgmac_test_packet_len = skb_shinfo(skb)->gso_size + headTotalLen;
+        pdata->expansion.fxgmac_test_packet_len = skb_shinfo(skb)->gso_size + head_total_len;
     }else {
         /* set non-TSO packet parameters */
         pdata->expansion.fxgmac_test_packet_len = skb->len;
@@ -116,12 +116,12 @@ static void fxgmac_dbg_tx_pkt(struct fxgmac_pdata *pdata, u8 *pcmd_data)
 
 static void fxgmac_dbg_rx_pkt(struct fxgmac_pdata *pdata, u8 *pcmd_data)
 {
-    unsigned int totalLen = 0;
+    unsigned int total_len = 0;
     struct sk_buff *rx_skb;
     struct ext_ioctl_data *pcmd;
     fxgmac_test_packet pkt;
     void* addr = 0;
-    u8 *rx_data = (u8*)kzalloc(FXGMAC_MAX_DBG_RX_DATA, GFP_KERNEL);
+    u8 *rx_data = kzalloc(FXGMAC_MAX_DBG_RX_DATA, GFP_KERNEL);
     if (!rx_data)
         return;
     //int i;
@@ -133,10 +133,10 @@ static void fxgmac_dbg_rx_pkt(struct fxgmac_pdata *pdata, u8 *pcmd_data)
         /* get received skb data */
         rx_skb = pdata->expansion.fxgmac_test_skb_array[pdata->expansion.fxgmac_test_skb_arr_out_index];
 
-        if(rx_skb->len + sizeof(fxgmac_test_packet) + totalLen < 64000){
+        if(rx_skb->len + sizeof(fxgmac_test_packet) + total_len < 64000){
             pkt.length = rx_skb->len;
             pkt.type = 0x80;
-            pkt.buf[0].offset = totalLen + sizeof(fxgmac_test_packet);
+            pkt.buf[0].offset = total_len + sizeof(fxgmac_test_packet);
             pkt.buf[0].length = rx_skb->len;
 
             /* get data from skb */
@@ -150,22 +150,22 @@ static void fxgmac_dbg_rx_pkt(struct fxgmac_pdata *pdata, u8 *pcmd_data)
 	        }
 	        else
 	        {
-            	pkt.next = (pfxgmac_test_packet)(addr + totalLen + sizeof(fxgmac_test_packet) + pkt.length);
+            	pkt.next = (pfxgmac_test_packet)(addr + total_len + sizeof(fxgmac_test_packet) + pkt.length);
 	        }
 
             /* copy data to user space */
-            if(copy_to_user((void *)(addr + totalLen), (void*)(&pkt), sizeof(fxgmac_test_packet)))
+            if(copy_to_user((void *)(addr + total_len), (void*)(&pkt), sizeof(fxgmac_test_packet)))
             {
                 DPRINTK("cppy pkt data to user fail...");
             }
             //FXGMAC_PR("FXG:rx_skb->len=%d", rx_skb->len);
-            if(copy_to_user((void *)(addr + totalLen + sizeof(fxgmac_test_packet)), (void*)rx_data, rx_skb->len))
+            if(copy_to_user((void *)(addr + total_len + sizeof(fxgmac_test_packet)), (void*)rx_data, rx_skb->len))
             {
                 DPRINTK("cppy data to user fail...");
             }
 
             /* update total length */
-            totalLen += (sizeof(fxgmac_test_packet) + rx_skb->len);
+            total_len += (sizeof(fxgmac_test_packet) + rx_skb->len);
 
             /* free skb */
             kfree_skb(rx_skb);
@@ -182,12 +182,12 @@ static void fxgmac_dbg_rx_pkt(struct fxgmac_pdata *pdata, u8 *pcmd_data)
     if (rx_data)
         kfree(rx_data);
 #if 0
-    pPkt = (pfxgmac_test_packet)buf;
-    DPRINTK("FXG: pPkt->Length is %d", pPkt->length);
-    DPRINTK("FXG: pPkt->Length is %d", pPkt->length);
-    DPRINTK("pPkt: %p, buf is %lx",pPkt, pcmd->cmd_buf.buf);
+    pkt = (pfxgmac_test_packet)buf;
+    DPRINTK("FXG: pkt->Length is %d", pkt->length);
+    DPRINTK("FXG: pkt->Length is %d", pkt->length);
+    DPRINTK("pkt: %p, buf is %lx",pkt, pcmd->cmd_buf.buf);
     for(i = 0; i < 30; i++){
-        DPRINTK("%x",*(((u8*)pPkt + sizeof(fxgmac_test_packet)) + i));
+        DPRINTK("%x",*(((u8*)pkt + sizeof(fxgmac_test_packet)) + i));
     }
 #endif
 }

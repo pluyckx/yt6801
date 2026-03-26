@@ -658,60 +658,6 @@ static int fxgmac_config_rx_mode(struct fxgmac_pdata *pdata)
     return 0;
 }
 
-static void fxgmac_prepare_tx_stop(struct fxgmac_pdata *pdata,
-                   struct fxgmac_channel *channel)
-{
-#ifdef FXGMAC_WAIT_TX_STOP
-    unsigned int tx_dsr, tx_pos, tx_qidx;
-    unsigned long tx_timeout;
-    unsigned int tx_status = 0;
-
-    (void)pdata;
-
-    /* Calculate the status register to read and the position within */
-    if (channel->queue_index < DMA_DSRX_FIRST_QUEUE) {
-        tx_dsr = DMA_DSR0;
-        tx_pos = (channel->queue_index * DMA_DSR_Q_LEN) +
-             DMA_DSR0_TPS_START;
-    } else {
-        tx_qidx = channel->queue_index - DMA_DSRX_FIRST_QUEUE;
-
-        tx_dsr = DMA_DSR1 + ((tx_qidx / DMA_DSRX_QPR) * DMA_DSRX_INC);
-        tx_pos = ((tx_qidx % DMA_DSRX_QPR) * DMA_DSR_Q_LEN) +
-             DMA_DSRX_TPS_START;
-    }
-    //2022-04-19 xiaojiang comment
-    //Windows os not have wait Tx Stop operation.
-    /* The Tx engine cannot be stopped if it is actively processing
-     * descriptors. Wait for the Tx engine to enter the stopped or
-     * suspended state.  Don't wait forever though...
-     */
-#if FXGMAC_TX_HANG_TIMER_ENABLED
-    tx_timeout = jiffies + msecs_to_jiffies(100); /* 100ms */
-#else
-    tx_timeout = jiffies + (FXGMAC_DMA_STOP_TIMEOUT * HZ);
-#endif
-    while (time_before(jiffies, tx_timeout)) {
-        tx_status = readreg(pdata->pAdapter, pdata->mac_regs + tx_dsr);
-        tx_status = FXGMAC_GET_REG_BITS(tx_status, tx_pos,
-                        DMA_DSR_TPS_LEN);
-        if ((tx_status == DMA_TPS_STOPPED) ||
-            (tx_status == DMA_TPS_SUSPENDED))
-            break;
-
-        usleep_range_ex(pdata->pAdapter, 500, 1000);
-    }
-
-    if (!time_before(jiffies, tx_timeout))
-        netdev_info(pdata->netdev,
-                "timed out waiting for Tx DMA channel %u to stop, status = 0x%x\n",
-                channel->queue_index, tx_status);
-#else
-    (void)pdata;
-    (void)channel;
-#endif
-}
-
 static void fxgmac_enable_tx(struct fxgmac_pdata *pdata)
 {
 #ifndef DPDK
@@ -785,37 +731,10 @@ static void fxgmac_disable_tx(struct fxgmac_pdata *pdata)
     unsigned int i;
     u32 regval;
 
-    /* Prepare for Tx DMA channel stop */
-#ifndef DPDK
-    channel = pdata->channel_head;
-    if (channel != NULL) {
-        for (i = 0; i < pdata->channel_count; i++, channel++) {
-            if (!channel->tx_ring)
-                break;
-
-            fxgmac_prepare_tx_stop(pdata, channel);
-
-#if FXGMAC_TX_HANG_TIMER_ENABLED
-            pdata->tx_hang_restart_queuing = 0;
-#endif
-        }
-    }
-
-#else
+#ifdef DPDK
     PMD_INIT_FUNC_TRACE();
     struct fxgmac_tx_queue *txq;
     struct rte_eth_dev *dev = pdata->expansion.eth_dev;
-
-    for (i = 0; i < pdata->tx_q_count; i++) {
-        txq = dev->data->tx_queues[i];
-        if (!txq) {
-            DPRINTK("Tx queue not setup for port %d\n",
-                    dev->data->port_id);
-            return;
-        }
-
-        fxgmac_txq_prepare_tx_stop(pdata, i);
-    }
 #endif
 
     /* Disable MAC Tx */
@@ -856,54 +775,6 @@ static void fxgmac_disable_tx(struct fxgmac_pdata *pdata)
         }
 
         FXGMAC_DMA_IOWRITE_BITS(txq, DMA_CH_TCR, ST, 0);
-    }
-#endif
-}
-
-static void fxgmac_prepare_rx_stop(struct fxgmac_pdata *pdata,
-                   unsigned int queue)
-{
-    u32 rx_status, prxq = 0;
-#if defined(FXGMAC_WAIT_RX_STOP_BY_PRXQ_RXQSTS)
-    unsigned int rxqsts;
-    unsigned long rx_timeout;
-
-    /* The Rx engine cannot be stopped if it is actively processing
-     * packets. Wait for the Rx queue to empty the Rx fifo.  Don't
-     * wait forever though...
-     */
-#if FXGMAC_TX_HANG_TIMER_ENABLED
-    rx_timeout = jiffies + msecs_to_jiffies(500); /* 500ms, larger is better */
-#else
-    rx_timeout = jiffies + (FXGMAC_DMA_STOP_TIMEOUT * HZ);
-#endif
-    while (time_before(jiffies, rx_timeout)) {
-        rx_status = readreg(pdata->pAdapter, FXGMAC_MTL_REG(pdata, queue, MTL_Q_RQDR));
-        prxq = FXGMAC_GET_REG_BITS(rx_status, MTL_Q_RQDR_PRXQ_POS,
-                       MTL_Q_RQDR_PRXQ_LEN);
-        rxqsts = FXGMAC_GET_REG_BITS(rx_status, MTL_Q_RQDR_RXQSTS_POS,
-                         MTL_Q_RQDR_RXQSTS_LEN);
-        if ((prxq == 0) && (rxqsts == 0))
-            break;
-
-        usleep_range_ex(pdata->pAdapter, 500, 1000);
-    }
-
-    if (!time_before(jiffies, rx_timeout))
-        netdev_info(pdata->netdev,
-                "timed out waiting for Rx queue %u to empty, %d packets in fifo\n",
-                queue, prxq);
-#else
-    unsigned int busy = 100;
-    do {
-        rx_status = readreg(pdata->pAdapter, FXGMAC_MTL_REG(pdata, queue, MTL_Q_RQDR));
-        prxq = FXGMAC_GET_REG_BITS(rx_status, MTL_Q_RQDR_PRXQ_POS, MTL_Q_RQDR_PRXQ_LEN);
-        busy--;
-        usleep_range_ex(pdata->pAdapter, 500, 1000);
-    } while ((prxq) && (busy));
-    if (0 == busy) {
-        rx_status = readreg(pdata->pAdapter, FXGMAC_MTL_REG(pdata, queue, MTL_Q_RQDR));
-        DbgPrintF(MP_WARN, "warning !!!timed out waiting for Rx queue %u to empty\n", queue);
     }
 #endif
 }
@@ -1027,25 +898,10 @@ static void fxgmac_disable_rx(struct fxgmac_pdata *pdata)
                      MAC_CR_RE_LEN, 0);
     writereg(pdata->pAdapter, regval, pdata->mac_regs + MAC_CR);
 
-    /* Prepare for Rx DMA channel stop */
-#ifndef DPDK
-    for (i = 0; i < pdata->rx_q_count; i++)
-        fxgmac_prepare_rx_stop(pdata, i);
-#else
+#ifdef DPDK
     PMD_INIT_FUNC_TRACE();
     struct fxgmac_rx_queue *rxq;
     struct rte_eth_dev *dev = pdata->expansion.eth_dev;
-
-    for (i = 0; i < dev->data->nb_rx_queues; i++) {
-        rxq = dev->data->rx_queues[i];
-        if (!rxq) {
-            DPRINTK("Rx queue not setup for port %d\n",
-                    dev->data->port_id);
-            return;
-        }
-
-        fxgmac_prepare_rx_stop(pdata, i);
-    }
 #endif
 
     /* Disable each Rx queue */
@@ -2465,7 +2321,7 @@ static void fxgmac_config_mmc(struct fxgmac_pdata *pdata)
                      MMC_CR_CR_LEN, 1);
     writereg(pdata->pAdapter, regval, pdata->mac_regs + MMC_CR);
 
-#if FXGMAC_MISC_INT_HANDLE_FEATURE_ENABLED
+#if !(FXGMAC_MISC_INT_HANDLE_FEATURE_ENABLED)
     //disable interrupts for rx Tcp and ip good pkt counter which is not read by MMC counter process.
     //regval = readreg(pdata->mac_regs + 0x800);
     writereg(pdata->pAdapter, 0xffffffff, pdata->mac_regs + MMC_IPCRXINTMASK);
@@ -3979,10 +3835,6 @@ static void fxgmac_config_flow_control(struct fxgmac_pdata* pdata)
         regval = FXGMAC_SET_REG_BITS(regval, PHY_MII_ADVERTISE_ASYPAUSE_POS, PHY_MII_ADVERTISE_ASYPAUSE_LEN, 0);
     }
     fxgmac_write_ephy_reg(pdata, REG_MII_ADVERTISE, regval);
-    //after change the auto negotiation advertisement need to soft reset
-    fxgmac_read_ephy_reg(pdata, REG_MII_BMCR, &regval);
-    regval = FXGMAC_SET_REG_BITS(regval, PHY_CR_RESET_POS, PHY_CR_RESET_LEN, 1);
-    fxgmac_write_ephy_reg(pdata, REG_MII_BMCR, regval);
 #endif
 }
 
@@ -4064,6 +3916,72 @@ static int fxgmac_set_ephy_autoneg_advertise(struct fxgmac_pdata* pdata, struct 
     return ret;
 }
 
+static void fxgmac_phy_green_ethernet(struct fxgmac_pdata* pdata)
+{
+    if(pdata->phy_green_ethernet){
+        //GREEN
+        fxgmac_write_ephy_reg(pdata, REG_MII_EXT_ADDR, REG_MII_EXT_REG_PMA_DBG0_ADC);
+        fxgmac_write_ephy_reg(pdata, REG_MII_EXT_DATA, REG_MII_EXT_ENABLE_GIGA_POWER_SAVING_FOR_SHORT_CABLE);
+
+        //CLD
+        fxgmac_write_ephy_reg(pdata, REG_MII_EXT_ADDR, REG_MII_EXT_REG_CLD_REG0);
+        fxgmac_write_ephy_reg(pdata, REG_MII_EXT_DATA, REG_MII_EXT_ENABLE_CLD_NP_WP);
+        fxgmac_write_ephy_reg(pdata, REG_MII_EXT_ADDR, REG_MII_EXT_REG_CLD_REG1);
+        fxgmac_write_ephy_reg(pdata, REG_MII_EXT_DATA, REG_MII_EXT_ENABLE_CLD_GT_HT_BT);
+    }
+}
+
+static void fxgmac_phy_eee_feature(struct fxgmac_pdata* pdata)
+{
+    u32 regval = 0;
+    if(pdata->phy_eee){
+        regval = readreg(pdata->pAdapter, pdata->mac_regs + DMA_SBMR);
+        regval = FXGMAC_SET_REG_BITS(regval, DMA_SBMR_EN_LPI_POS, DMA_SBMR_EN_LPI_LEN, 1);
+        regval = FXGMAC_SET_REG_BITS(regval, DMA_SBMR_LPI_XIT_PKT_POS, DMA_SBMR_LPI_XIT_PKT_LEN, 1);
+        regval = FXGMAC_SET_REG_BITS(regval, DMA_SBMR_AALE_POS, DMA_SBMR_AALE_LEN, 1);
+        writereg(pdata->pAdapter, regval, pdata->mac_regs + DMA_SBMR);
+
+        //regval = readreg(pdata->pAdapter, pdata->mac_regs + MAC_IER);
+        //regval = FXGMAC_SET_REG_BITS(regval, MAC_LPIIE_POS, MAC_LPIIE_LEN, 1);
+        //writereg(pdata->pAdapter, regval, pdata->mac_regs + MAC_IER);
+
+        regval = readreg(pdata->pAdapter, pdata->mac_regs + MAC_LPI_STA);
+        regval = FXGMAC_SET_REG_BITS(regval, MAC_LPIATE_POS, MAC_LPIATE_LEN, 1);
+        regval = FXGMAC_SET_REG_BITS(regval, MAC_LPITXA_POS, MAC_LPITXA_LEN, 1);
+        regval = FXGMAC_SET_REG_BITS(regval, MAC_PLS_POS, MAC_PLS_LEN, 1);
+        regval = FXGMAC_SET_REG_BITS(regval, MAC_LPIEN_POS, MAC_LPIEN_LEN, 1);
+        writereg(pdata->pAdapter, regval, pdata->mac_regs + MAC_LPI_STA);
+
+        regval = readreg(pdata->pAdapter, pdata->mac_regs + MAC_LPI_TIMER);
+        regval = FXGMAC_SET_REG_BITS(regval, MAC_LPIET_POS, MAC_LPIET_LEN, MAC_LPI_ENTRY_TIMER);
+        writereg(pdata->pAdapter, regval, pdata->mac_regs + MAC_LPI_TIMER);
+
+        regval = readreg(pdata->pAdapter, pdata->mac_regs + MAC_LPI_CONTROL);
+        regval = FXGMAC_SET_REG_BITS(regval, MAC_TWT_POS, MAC_TWT_LEN, MAC_TWT_TIMER);
+        regval = FXGMAC_SET_REG_BITS(regval, MAC_LST_POS, MAC_LST_LEN, MAC_LST_TIMER);
+        writereg(pdata->pAdapter, regval, pdata->mac_regs + MAC_LPI_CONTROL);
+
+        regval = readreg(pdata->pAdapter, pdata->mac_regs + MAC_MS_TIC_COUNTER);
+        regval = FXGMAC_SET_REG_BITS(regval, MAC_MS_TIC_POS, MAC_MS_TIC_LEN, MAC_MS_TIC);
+        writereg(pdata->pAdapter, regval, pdata->mac_regs + MAC_MS_TIC_COUNTER);
+
+        //usleep_range_ex(pdata->pAdapter, 1500, 1500);
+
+        fxgmac_write_ephy_mmd_reg(pdata, REG_MMD_EEE_ABILITY_REG, 0x07, REG_MMD_EEE_ABILITY_VALUE);
+    }
+}
+
+static void fxgmac_phy_disable_smartspeed_feature(struct fxgmac_pdata* pdata)
+{
+    u32 regval = 0;
+
+    if (pdata->phy_disablesmartspeed) {
+        fxgmac_read_ephy_reg(pdata, REG_MII_DOWNG_CTRL, &regval);
+        regval = FXGMAC_SET_REG_BITS(regval, REG_SMART_SPEED_POS, REG_SMART_SPEED_LEN, 0);
+        fxgmac_write_ephy_reg(pdata, REG_MII_DOWNG_CTRL, regval);
+    }
+}
+
 static int fxgmac_phy_config(struct fxgmac_pdata* pdata)
 {
     struct fxphy_ag_adv phy_ag_adv;
@@ -4103,71 +4021,12 @@ static int fxgmac_phy_config(struct fxgmac_pdata* pdata)
     default:
         break;
     }
+    fxgmac_phy_green_ethernet(pdata);
+    fxgmac_phy_eee_feature(pdata);
+    fxgmac_phy_disable_smartspeed_feature(pdata);
     return fxgmac_set_ephy_autoneg_advertise(pdata, phy_ag_adv);
 }
 
-static void fxgmac_phy_green_ethernet(struct fxgmac_pdata* pdata)
-{
-    u32 regval = 0;
-    //GREEN
-    fxgmac_write_ephy_reg(pdata, REG_MII_EXT_ADDR, REG_MII_EXT_REG_PMA_DBG0_ADC);
-    fxgmac_write_ephy_reg(pdata, REG_MII_EXT_DATA, REG_MII_EXT_ENABLE_GIGA_POWER_SAVING_FOR_SHORT_CABLE);
-
-    //CLD
-    fxgmac_write_ephy_reg(pdata, REG_MII_EXT_ADDR, REG_MII_EXT_REG_CLD_REG0);
-    fxgmac_write_ephy_reg(pdata, REG_MII_EXT_DATA, REG_MII_EXT_ENABLE_CLD_NP_WP);
-    fxgmac_write_ephy_reg(pdata, REG_MII_EXT_ADDR, REG_MII_EXT_REG_CLD_REG1);
-    fxgmac_write_ephy_reg(pdata, REG_MII_EXT_DATA, REG_MII_EXT_ENABLE_CLD_GT_HT_BT);
-
-    //after change green ethernet & CLD need to soft reset
-    fxgmac_read_ephy_reg(pdata, REG_MII_BMCR, &regval);
-    regval = FXGMAC_SET_REG_BITS(regval, PHY_CR_RESET_POS, PHY_CR_RESET_LEN, 1);
-    fxgmac_write_ephy_reg(pdata, REG_MII_BMCR, regval);
-}
-
-static void fxgmac_phy_eee_feature(struct fxgmac_pdata* pdata)
-{
-    u32 regval = 0;
-
-    regval = readreg(pdata->pAdapter, pdata->mac_regs + DMA_SBMR);
-    regval = FXGMAC_SET_REG_BITS(regval, DMA_SBMR_EN_LPI_POS, DMA_SBMR_EN_LPI_LEN, 1);
-    regval = FXGMAC_SET_REG_BITS(regval, DMA_SBMR_LPI_XIT_PKT_POS, DMA_SBMR_LPI_XIT_PKT_LEN, 1);
-    regval = FXGMAC_SET_REG_BITS(regval, DMA_SBMR_AALE_POS, DMA_SBMR_AALE_LEN, 1);
-    writereg(pdata->pAdapter, regval, pdata->mac_regs + DMA_SBMR);
-
-    //regval = readreg(pdata->pAdapter, pdata->mac_regs + MAC_IER);
-    //regval = FXGMAC_SET_REG_BITS(regval, MAC_LPIIE_POS, MAC_LPIIE_LEN, 1);
-    //writereg(pdata->pAdapter, regval, pdata->mac_regs + MAC_IER);
-
-    regval = readreg(pdata->pAdapter, pdata->mac_regs + MAC_LPI_STA);
-    regval = FXGMAC_SET_REG_BITS(regval, MAC_LPIATE_POS, MAC_LPIATE_LEN, 1);
-    regval = FXGMAC_SET_REG_BITS(regval, MAC_LPITXA_POS, MAC_LPITXA_LEN, 1);
-    regval = FXGMAC_SET_REG_BITS(regval, MAC_PLS_POS, MAC_PLS_LEN, 1);
-    regval = FXGMAC_SET_REG_BITS(regval, MAC_LPIEN_POS, MAC_LPIEN_LEN, 1);
-    writereg(pdata->pAdapter, regval, pdata->mac_regs + MAC_LPI_STA);
-
-    regval = readreg(pdata->pAdapter, pdata->mac_regs + MAC_LPI_TIMER);
-    regval = FXGMAC_SET_REG_BITS(regval, MAC_LPIET_POS, MAC_LPIET_LEN, MAC_LPI_ENTRY_TIMER);
-    writereg(pdata->pAdapter, regval, pdata->mac_regs + MAC_LPI_TIMER);
-
-    regval = readreg(pdata->pAdapter, pdata->mac_regs + MAC_LPI_CONTROL);
-    regval = FXGMAC_SET_REG_BITS(regval, MAC_TWT_POS, MAC_TWT_LEN, MAC_TWT_TIMER);
-    regval = FXGMAC_SET_REG_BITS(regval, MAC_LST_POS, MAC_LST_LEN, MAC_LST_TIMER);
-    writereg(pdata->pAdapter, regval, pdata->mac_regs + MAC_LPI_CONTROL);
-
-    regval = readreg(pdata->pAdapter, pdata->mac_regs + MAC_MS_TIC_COUNTER);
-    regval = FXGMAC_SET_REG_BITS(regval, MAC_MS_TIC_POS, MAC_MS_TIC_LEN, MAC_MS_TIC);
-    writereg(pdata->pAdapter, regval, pdata->mac_regs + MAC_MS_TIC_COUNTER);
-
-    //usleep_range_ex(pdata->pAdapter, 1500, 1500);
-
-    fxgmac_write_ephy_mmd_reg(pdata, REG_MMD_EEE_ABILITY_REG, 0x07, REG_MMD_EEE_ABILITY_VALUE);
-
-    //after change EEE need to soft reset
-    fxgmac_read_ephy_reg(pdata, REG_MII_BMCR, &regval);
-    regval = FXGMAC_SET_REG_BITS(regval, PHY_CR_RESET_POS, PHY_CR_RESET_LEN, 1);
-    fxgmac_write_ephy_reg(pdata, REG_MII_BMCR, regval);
-}
 
 static void fxgmac_reset_phy(struct fxgmac_pdata* pdata)
 {
@@ -4187,7 +4046,7 @@ void fxgmac_release_phy(struct fxgmac_pdata* pdata)
     usleep_range_ex(pdata->pAdapter, 100, 150);
     value = readreg(pdata->pAdapter, pdata->base_mem + MGMT_EPHY_CTRL);
     DBGPRINT(MP_LOUD, ("0x1004: 0x%x\n", value));
-#ifdef AISC_MODE
+#ifdef ASIC_MODE
     fxgmac_read_ephy_reg(pdata, REG_MII_SPEC_CTRL, &value);// read  phy specific control
     value = FXGMAC_SET_REG_BITS(value, PHY_MII_SPEC_CTRL_CRS_ON_POS, PHY_MII_SPEC_CTRL_CRS_ON_LEN, 1);//set on crs on
     fxgmac_write_ephy_reg(pdata, REG_MII_SPEC_CTRL, value);// phy specific control set on crs on
@@ -4833,12 +4692,12 @@ static void  fxgmac_disable_msix_one_interrupt(struct fxgmac_pdata* pdata, u32 i
     //DbgPrintF(MP_LOUD, "%s - Ephy, MsgId %d is disabled.", __FUNCTION__, IntId);
 }
 
-static  bool fxgmac_enable_mgm_interrupt(struct fxgmac_pdata* pdata)
+static bool fxgmac_enable_mgm_interrupt(struct fxgmac_pdata* pdata)
 {
-#ifdef FXGMAC_MISC_NOT_ENABLED
-    writereg(pdata->pAdapter, 0x00200000, pdata->base_mem + MGMT_INT_CTRL0);
-#else
+#ifdef FXGMAC_MISC_ENABLED
     writereg(pdata->pAdapter, 0xf0000000, pdata->base_mem + MGMT_INT_CTRL0);
+#else
+    writereg(pdata->pAdapter, 0x00200000, pdata->base_mem + MGMT_INT_CTRL0);
 #endif
     return true;
 }
@@ -4847,7 +4706,9 @@ static bool fxgmac_enable_source_interrupt(struct fxgmac_pdata* pdata)
 {
     u32 regval;
 
-#ifdef FXGMAC_MISC_NOT_ENABLED
+#ifdef FXGMAC_MISC_ENABLED
+    writereg(pdata->pAdapter, 0xf0000000, pdata->base_mem + MGMT_INT_CTRL0);
+#else
     writereg(pdata->pAdapter, 0x00200000, pdata->base_mem + MGMT_INT_CTRL0);
 #endif
 
@@ -4855,7 +4716,6 @@ static bool fxgmac_enable_source_interrupt(struct fxgmac_pdata* pdata)
     regval = FXGMAC_SET_REG_BITS(0, PHY_INT_MASK_LINK_UP_POS, PHY_INT_MASK_LINK_UP_LEN, 1);
     regval = FXGMAC_SET_REG_BITS(regval, PHY_INT_MASK_LINK_DOWN_POS, PHY_INT_MASK_LINK_DOWN_LEN, 1);
     fxgmac_write_ephy_reg(pdata, REG_MII_INT_MASK, regval);//enable phy interrupt
-
     fxgmac_enable_rx_tx_ints(pdata);
     return true;
 }
@@ -4919,10 +4779,9 @@ static bool fxgmac_disable_source_interrupt(struct fxgmac_pdata* pdata)
     }
 
     fxgmac_disable_rx_tx_ints(pdata);
-#ifndef FXGMAC_MISC_NOT_ENABLED
     regval = 0;
     fxgmac_write_ephy_reg(pdata, REG_MII_INT_MASK, regval);//disable phy interrupt
-#endif
+
     channel = pdata->channel_head;
     for (i = 0; i < pdata->channel_count; i++, channel++) {
         regval = readreg(pdata->pAdapter, FXGMAC_DMA_REG(channel, DMA_CH_SR));
@@ -5019,8 +4878,18 @@ static void fxgmac_legacy_link_speed_setting(struct fxgmac_pdata* pdata)
 {
     unsigned int i = 0;
     u32 regval = 0;
+#ifdef FXGMAC_LINK_SPEED_CHECK_PHY_LINK
+    u8  link   = 0;
 
+    regval = fxgmac_get_ephy_state(pdata);
+    link = FXGMAC_GET_REG_BITS(regval, MGMT_EPHY_CTRL_STA_EPHY_LINKUP_POS, MGMT_EPHY_CTRL_STA_EPHY_LINKUP_LEN);
+ #endif
     fxgmac_phy_config(pdata);
+#ifdef FXGMAC_LINK_SPEED_CHECK_PHY_LINK
+    //no need to wait for link up again if link is down before
+    if (!link)
+        return;
+#endif
     for (i = 0, regval = fxgmac_get_ephy_state(pdata);
         (!(regval & MGMT_EPHY_CTRL_STA_EPHY_RELEASE) || !(regval & MGMT_EPHY_CTRL_STA_EPHY_LINKUP)) && (i < PHY_LINK_TIMEOUT);
         regval = fxgmac_get_ephy_state(pdata), i++)
@@ -5081,9 +4950,6 @@ static void fxgmac_link_speed_down_fix_shutdown_issue(struct fxgmac_pdata* pdata
 
 static void fxgmac_pre_powerdown(struct fxgmac_pdata* pdata, bool phyloopback)
 {
-#ifdef FXGMAC_LINK_SPEED_CHECK_PHY_LINK
-    u8 link;
-#endif
     u32 regval = 0;
     int speed = SPEED_10;
     (void)speed;
@@ -5108,14 +4974,9 @@ static void fxgmac_pre_powerdown(struct fxgmac_pdata* pdata, bool phyloopback)
 #if defined(FXGMAC_FIX_SHUT_DOWN_ISSUE)
         fxgmac_link_speed_down_fix_shutdown_issue(pdata);
 #elif defined(FXGMAC_LINK_SPEED_CHECK_PHY_LINK)
-        regval = fxgmac_get_ephy_state(pdata);
-        link = FXGMAC_GET_REG_BITS(regval, MGMT_EPHY_CTRL_STA_EPHY_LINKUP_POS,
-                                    MGMT_EPHY_CTRL_STA_EPHY_LINKUP_LEN);
-        if (link && (speed != pdata->phy_speed)) {
-            pdata->phy_autoeng = AUTONEG_ENABLE;
-            pdata->phy_speed = speed;
-            fxgmac_legacy_link_speed_setting(pdata);
-        }
+        pdata->phy_autoeng = AUTONEG_ENABLE;
+        pdata->phy_speed   = speed;
+        fxgmac_legacy_link_speed_setting(pdata);
 #else
         fxgmac_legacy_link_speed_setting(pdata);
 #endif
@@ -5383,14 +5244,6 @@ static int fxgmac_suspend_txrx(struct fxgmac_pdata* pdata)
     unsigned int i;
     u32 regval;
     int busy = 15;
-    /* Prepare for Tx DMA channel stop */
-    channel = pdata->channel_head;
-    for (i = 0; i < pdata->channel_count; i++, channel++) {
-        if (!channel->tx_ring) {
-            break;
-        }
-        fxgmac_prepare_tx_stop(pdata, channel);
-    }
 
     /* Disable each Tx DMA channel */
     channel = pdata->channel_head;
@@ -5441,10 +5294,6 @@ static int fxgmac_suspend_txrx(struct fxgmac_pdata* pdata)
         MAC_CR_RE_LEN, 0);
     writereg(pdata->pAdapter, regval, pdata->mac_regs + MAC_CR);
 
-    /* Prepare for Rx DMA channel stop */
-    for (i = 0; i < pdata->rx_q_count; i++) {
-        fxgmac_prepare_rx_stop(pdata, i);
-    }
         /* Disable each Rx DMA channel */
     channel = pdata->channel_head;
     for (i = 0; i < pdata->channel_count; i++, channel++) {
@@ -5653,10 +5502,10 @@ static void fxgmac_esd_restore_pcie_cfg(struct fxgmac_pdata* pdata)
 
 static int fxgmac_hw_exit(struct fxgmac_pdata *pdata)
 {
-    //unsigned int count = 2000;
-    u32 regval;
+#ifndef UEFI
+    u32     regval;
     u32 value = 0;
-#if 1
+
 #ifdef FXGMAC_CHECK_DEV_STATE
     if (pdata->expansion.dev_state == FXGMAC_DEV_OPEN) {
 #endif
@@ -5680,6 +5529,12 @@ static int fxgmac_hw_exit(struct fxgmac_pdata *pdata)
 
     usleep_range_ex(pdata->pAdapter, 9000, 10000); //usleep_range_ex(pdata->pAdapter, 10, 15);
 
+    /* bypass pcie reset */
+    regval = readreg(pdata->pAdapter, pdata->base_mem + SYS_RESET_REG);
+    regval = FXGMAC_SET_REG_BITS(regval, SYS_RESET_BYPASS_POS, SYS_RESET_BYPASS_LEN, 0);
+    regval = FXGMAC_SET_REG_BITS(regval, SYS_RESET_POS, SYS_RESET_LEN, 0);
+    writereg(pdata->pAdapter, regval, pdata->base_mem + SYS_RESET_REG);
+
     /* reg152c reset will reset trigger circuit and reload efuse patch 0x1004=0x16,need to release ephy reset again */
     value = FXGMAC_SET_REG_BITS(value, MGMT_EPHY_CTRL_RESET_POS, MGMT_EPHY_CTRL_RESET_LEN, MGMT_EPHY_CTRL_STA_EPHY_RELEASE);
     writereg(pdata->pAdapter, value, pdata->base_mem + MGMT_EPHY_CTRL);
@@ -5687,6 +5542,9 @@ static int fxgmac_hw_exit(struct fxgmac_pdata *pdata)
 
     fxgmac_restore_nonstick_reg(pdata); // reset will clear nonstick registers.
 #else
+    unsigned int count = 2000;
+    u32     regval;
+
     /* Issue a software reset */
     regval = readreg(pdata->pAdapter, pdata->mac_regs + DMA_MR); DPRINTK("DMA_MR 0x%x\n", regval);
     regval = FXGMAC_SET_REG_BITS(regval, DMA_MR_SWR_POS,
@@ -5749,15 +5607,15 @@ static int fxgmac_pcie_init(struct fxgmac_pdata* pdata, bool ltr_en, bool aspm_l
     }
 
     regval = FXGMAC_SET_REG_BITS(0, LTR_IDLE_ENTER_REQUIRE_POS, LTR_IDLE_ENTER_REQUIRE_LEN, LTR_IDLE_ENTER_REQUIRE);
-    regval = FXGMAC_SET_REG_BITS(regval, LTR_IDLE_ENTER_SCALE_POS, LTR_IDLE_ENTER_SCALE_LEN, LTR_IDLE_ENTER_SCALE);
-    regval = FXGMAC_SET_REG_BITS(regval, LTR_IDLE_ENTER_POS, LTR_IDLE_ENTER_LEN, LTR_IDLE_ENTER_USVAL);
+    regval = FXGMAC_SET_REG_BITS(regval, LTR_IDLE_ENTER_SCALE_POS, LTR_IDLE_ENTER_SCALE_LEN, LTR_IDLE_ENTER_SCALE_1MS);
+    regval = FXGMAC_SET_REG_BITS(regval, LTR_IDLE_ENTER_POS, LTR_IDLE_ENTER_LEN, LTR_IDLE_ENTER_VAL);
     regval = (regval << 16) + regval; /* snoopy + non-snoopy */
     writereg(pdata->pAdapter, regval, pdata->base_mem + LTR_IDLE_ENTER);
 
     regval = 0;
     regval = FXGMAC_SET_REG_BITS(0, LTR_IDLE_EXIT_REQUIRE_POS, LTR_IDLE_EXIT_REQUIRE_LEN, LTR_IDLE_EXIT_REQUIRE);
-    regval = FXGMAC_SET_REG_BITS(regval, LTR_IDLE_EXIT_SCALE_POS, LTR_IDLE_EXIT_SCALE_LEN, LTR_IDLE_EXIT_SCALE);
-    regval = FXGMAC_SET_REG_BITS(regval, LTR_IDLE_EXIT_POS, LTR_IDLE_EXIT_LEN, LTR_IDLE_EXIT_USVAL);
+    regval = FXGMAC_SET_REG_BITS(regval, LTR_IDLE_EXIT_SCALE_POS, LTR_IDLE_EXIT_SCALE_LEN, LTR_IDLE_EXIT_SCALE_1US);
+    regval = FXGMAC_SET_REG_BITS(regval, LTR_IDLE_EXIT_POS, LTR_IDLE_EXIT_LEN, LTR_IDLE_EXIT_VAL);
     regval = (regval << 16) + regval; /* snoopy + non-snoopy */
     writereg(pdata->pAdapter, regval, pdata->base_mem + LTR_IDLE_EXIT);
 
@@ -5787,7 +5645,7 @@ static int fxgmac_pcie_init(struct fxgmac_pdata* pdata, bool ltr_en, bool aspm_l
     /*fuxi nto adjust sigdet threshold*/
     cfg_r8(pdata, REG_PCI_REVID, &regval);
     cfg_r16(pdata, REG_PCI_DEVICE_ID, &deviceid);
-    if (FXGMAC_REV_01 == regval && PCI_DEVICE_ID_FUXI == deviceid)
+    if (YT6801_NTO_VER == regval && PCI_DEVICE_ID_FUXI == deviceid)
     {
         regval = readreg(pdata->pAdapter, pdata->base_mem + MGMT_SIGDET);
         regval = FXGMAC_SET_REG_BITS(regval, MGMT_SIGDET_POS, MGMT_SIGDET_LEN, MGMT_SIGDET_55MV);
@@ -5804,6 +5662,23 @@ static int fxgmac_pcie_init(struct fxgmac_pdata* pdata, bool ltr_en, bool aspm_l
         regval = FXGMAC_SET_REG_BITS(regval, DEVICE_CTRL1_MPS_POS, DEVICE_CTRL1_MPS_LEN, DEVICE_CTRL1_MPS_128B);
         cfg_w16(pdata, REG_DEVICE_CTRL1, regval);
     }
+
+    cfg_r32(pdata, REG_ACK_LATENCY_RELAY_TIMER, &regval);
+    regval = FXGMAC_SET_REG_BITS(regval, REG_ACK_LATENCY_TIMER_POS, REG_ACK_LATENCY_TIMER_LEN, REG_ACK_LATENCY_TIMER_VAL);
+    cfg_w32(pdata, REG_ACK_LATENCY_RELAY_TIMER, regval);
+
+#ifdef ASIC_MODE
+    // close AER
+    cfg_r32(pdata, REG_CORRECTABLE_ERROR_MASK_REG, &regval);
+    regval = FXGMAC_SET_REG_BITS(regval, REG_CORRECTABLE_ERROR_MASK_POS, REG_CORRECTABLE_ERROR_MASK_LEN, 0xFFFF);
+    cfg_w32(pdata, REG_CORRECTABLE_ERROR_MASK_REG, regval);
+#endif
+
+    // close L1 sub timeout
+    cfg_r32(pdata, REG_L1SUB_TIMING, &regval);
+    regval = FXGMAC_SET_REG_BITS(regval, L1SUB_T_PCLKACK_LOW_POS, L1SUB_T_PCLKACK_LOW_LEN, 0x0);
+    regval = FXGMAC_SET_REG_BITS(regval, L1SUB_T_PCLKACK_HIGH_POS, L1SUB_T_PCLKACK_HIGH_LEN, 0x0);
+    cfg_w32(pdata, REG_L1SUB_TIMING, regval);
 
     return 0;
 }
@@ -6036,8 +5911,6 @@ void fxgmac_init_hw_ops(struct fxgmac_hw_ops *hw_ops)
     hw_ops->clean_cable_loopback = fxgmac_clean_cable_loopback;
     hw_ops->disable_phy_sleep = fxgmac_disable_phy_sleep;
     hw_ops->enable_phy_sleep = fxgmac_enable_phy_sleep;
-    hw_ops->phy_green_ethernet = fxgmac_phy_green_ethernet;
-    hw_ops->phy_eee_feature = fxgmac_phy_eee_feature;
 
     /* For power management */
     hw_ops->pre_power_down = fxgmac_pre_powerdown;

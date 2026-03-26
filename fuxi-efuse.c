@@ -384,7 +384,7 @@ bool fxgmac_write_mac_subsys_to_efuse(struct fxgmac_pdata* pdata, u8* mac_addr, 
 #endif
     u32 cur_subsysid = 0;
     u32 pcie_cfg_ctrl= PCIE_CFG_CTRL_DEFAULT_VAL;
-    bool succeed = true;
+
     if (mac_addr) {
 #ifdef DBG
         machr = readreg(pdata->pAdapter, pdata->base_mem + MACA0HR_FROM_EFUSE);
@@ -393,16 +393,16 @@ bool fxgmac_write_mac_subsys_to_efuse(struct fxgmac_pdata* pdata, u8* mac_addr, 
             (machr >> 8) & 0xFF, machr & 0xFF, (maclr >> 24) & 0xFF, (maclr >> 16) & 0xFF, (maclr >> 8) & 0xFF, maclr & 0xFF);
 #endif
         if(!fxgmac_write_patch_to_efuse(pdata, MACA0HR_FROM_EFUSE, (((u32)mac_addr[0]) << 8) | mac_addr[1])){
-            succeed = false;
+            return false;
         }
         if(!fxgmac_write_patch_to_efuse(pdata, MACA0LR_FROM_EFUSE, (((u32)mac_addr[2]) << 24) | (((u32)mac_addr[3]) << 16) | (((u32)mac_addr[4]) << 8) | mac_addr[5])){
-            succeed = false;
+            return false;
         }
     }
 
     if (revid) {
         if(!fxgmac_write_patch_to_efuse(pdata, EFUSE_REVID_REGISTER, *revid)){
-            succeed = false;
+            return false;
         }
     }
     if (subsys) {
@@ -413,18 +413,18 @@ bool fxgmac_write_mac_subsys_to_efuse(struct fxgmac_pdata* pdata, u8* mac_addr, 
         {           
             pcie_cfg_ctrl = FXGMAC_SET_REG_BITS(pcie_cfg_ctrl, MGMT_PCIE_CFG_CTRL_CS_EN_POS, MGMT_PCIE_CFG_CTRL_CS_EN_LEN, 1);
             if (!fxgmac_write_patch_to_efuse(pdata, MGMT_PCIE_CFG_CTRL, pcie_cfg_ctrl)) {
-                succeed = false;
+                return false;
             }
             if (!fxgmac_write_patch_to_efuse(pdata, EFUSE_SUBSYS_REGISTER, *subsys)) {
-                succeed = false;
+                return false;
             }
             pcie_cfg_ctrl = FXGMAC_SET_REG_BITS(pcie_cfg_ctrl, MGMT_PCIE_CFG_CTRL_CS_EN_POS, MGMT_PCIE_CFG_CTRL_CS_EN_LEN, 0);
             if (!fxgmac_write_patch_to_efuse(pdata, MGMT_PCIE_CFG_CTRL, pcie_cfg_ctrl)) {
-                succeed = false;
+                return false;
             }
         }
     }
-    return succeed;
+    return true;
 }
 
 bool fxgmac_write_mac_addr_to_efuse(struct fxgmac_pdata* pdata, u8* mac_addr)
@@ -432,7 +432,6 @@ bool fxgmac_write_mac_addr_to_efuse(struct fxgmac_pdata* pdata, u8* mac_addr)
 #ifdef DBG
     u32 machr = 0, maclr = 0;
 #endif
-    bool succeed = true;
 
     if (mac_addr) {
 #ifdef DBG
@@ -442,14 +441,14 @@ bool fxgmac_write_mac_addr_to_efuse(struct fxgmac_pdata* pdata, u8* mac_addr)
             (machr >> 8) & 0xFF, machr & 0xFF, (maclr >> 24) & 0xFF, (maclr >> 16) & 0xFF, (maclr >> 8) & 0xFF, maclr & 0xFF);
 #endif
         if(!fxgmac_write_patch_to_efuse(pdata, MACA0HR_FROM_EFUSE, (((u32)mac_addr[0]) << 8) | mac_addr[1])){
-            succeed = false;
+            return false;
         }
         if(!fxgmac_write_patch_to_efuse(pdata, MACA0LR_FROM_EFUSE, (((u32)mac_addr[2]) << 24) | (((u32)mac_addr[3]) << 16) | (((u32)mac_addr[4]) << 8) | mac_addr[5])){
-            succeed = false;
+            return  false;
         }
     }
 
-    return succeed;
+    return true;
 }
 
 bool fxgmac_read_subsys_from_efuse(struct fxgmac_pdata* pdata, u32* subsys, u32* revid)
@@ -484,20 +483,19 @@ bool fxgmac_read_subsys_from_efuse(struct fxgmac_pdata* pdata, u32* subsys, u32*
 
 bool fxgmac_write_subsys_to_efuse(struct fxgmac_pdata* pdata, u32* subsys, u32* revid)
 {
-    bool succeed = true;
 
     /* write subsys info */
     if (revid) {
         if(!fxgmac_write_patch_to_efuse(pdata, EFUSE_REVID_REGISTER, *revid)){
-            succeed = false;
+            return false;
         }
     }
     if (subsys) {
         if(!fxgmac_write_patch_to_efuse(pdata, EFUSE_SUBSYS_REGISTER, *subsys)){
-            succeed = false;
+            return false;
         }
     }
-    return succeed;
+    return true;
 }
 
 bool  fxgmac_efuse_load(struct fxgmac_pdata* pdata)

@@ -1085,8 +1085,6 @@ static int fxgmac_set_link_ksettings(struct net_device *netdev,
     advertising &= support;
 
     if (pdata->phy_autoeng || (!pdata->phy_autoeng && cmd->base.speed == SPEED_1000)){
-        pdata->expansion.phy_link = false;
-        //pdata->phy_autoeng = AUTONEG_ENABLE;
         ret = hw_ops->phy_config(pdata);
         if (ret < 0)
            return ret;
